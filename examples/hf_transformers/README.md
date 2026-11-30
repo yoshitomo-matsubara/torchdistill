@@ -90,8 +90,8 @@ with SmolLM2-135M-Instruct as the student:
 | Setting | Config directory | Teacher |
 | :-- | :-- | :-- |
 | Instruction tuning (no teacher) | `configs/sample/alpaca/instruction_tuning/` | — |
-| Off-policy KD | `configs/sample/alpaca/off_policy_kd/` | Alpaca-tuned SmolLM2-360M / 1.7B-Instruct |
-| On-policy KD | `configs/sample/alpaca/on_policy_kd/` | Alpaca-tuned SmolLM2-360M / 1.7B-Instruct |
+| Off-policy KD | `configs/sample/alpaca/offpd/` | Alpaca-tuned SmolLM2-360M / 1.7B-Instruct |
+| On-policy KD | `configs/sample/alpaca/onpd/` | Alpaca-tuned SmolLM2-360M / 1.7B-Instruct |
 
 The metric is per-token perplexity over the completion tokens only (prompt tokens are masked out of the loss).
 The best checkpoint is selected by validation perplexity and evaluated on the test split at the end.
@@ -117,8 +117,8 @@ Both the teacher and the student are scored on the reference completions in the 
 e.g., Distilling Alpaca-tuned SmolLM2-360M-Instruct into SmolLM2-135M-Instruct
 ```shell
 accelerate launch examples/hf_transformers/causal_language_modeling.py \
-  --config configs/sample/alpaca/off_policy_kd/smollm2_135m_from_smollm2_360m.yaml \
-  --run_log log/alpaca/off_policy_kd/smollm2_135m_from_smollm2_360m.txt \
+  --config configs/sample/alpaca/offpd/smollm2_135m_from_smollm2_360m.yaml \
+  --run_log log/alpaca/offpd/smollm2_135m_from_smollm2_360m.txt \
   --seed 42
 ```
 
@@ -132,8 +132,8 @@ the generation step makes them much slower.
 e.g., Distilling Alpaca-tuned SmolLM2-360M-Instruct into SmolLM2-135M-Instruct
 ```shell
 accelerate launch examples/hf_transformers/causal_language_modeling.py \
-  --config configs/sample/alpaca/on_policy_kd/smollm2_135m_from_smollm2_360m.yaml \
-  --run_log log/alpaca/on_policy_kd/smollm2_135m_from_smollm2_360m.txt \
+  --config configs/sample/alpaca/onpd/smollm2_135m_from_smollm2_360m.yaml \
+  --run_log log/alpaca/onpd/smollm2_135m_from_smollm2_360m.txt \
   --seed 42
 ```
 
@@ -156,8 +156,8 @@ greedy decoding, and ROUGE-2 on the validation split of the last checkpoint.
 | Setting | Config directory | Teacher |
 | :-- | :-- | :-- |
 | Fine-tuning (no teacher) | `configs/sample/xsum/fine_tuning/` | — |
-| Off-policy KD (supervised KD) | `configs/sample/xsum/off_policy_kd/` | T5-XL fine-tuned on XSum |
-| On-policy KD (GKD, forward or reverse KL) | `configs/sample/xsum/on_policy_kd/` | T5-XL fine-tuned on XSum |
+| Off-policy KD (supervised KD) | `configs/sample/xsum/offpd/` | T5-XL fine-tuned on XSum |
+| On-policy KD (GKD, forward or reverse KL) | `configs/sample/xsum/onpd/` | T5-XL fine-tuned on XSum |
 
 The sample configs assume two GPUs (e.g., 2x RTX 3090 Ti) with bf16; T5 overflows in fp16.
 On a single GPU, drop `--multi_gpu --num_processes 2` and double `grad_accum_step` to keep the batch size at 32.
@@ -166,7 +166,9 @@ Keep `--multi_gpu` in the commands below: if `~/.cache/huggingface/accelerate/de
 batch size. The run log's `Distributed environment` line should show `MULTI_GPU` and `Num processes: 2`.
 
 ### Fine-tuning
-Every KD config starts from fine-tuned checkpoints, so fine-tune the teacher (T5-XL) and the student first.
+Every KD config starts from fine-tuned checkpoints, which are downloaded from the Hugging Face Hub
+([yoshitomo-matsubara/t5_{small,base,large,xl}-xsum](https://huggingface.co/yoshitomo-matsubara/models)), so the KD
+configs need no fine-tuning run first. The fine-tuned students are also the no-distillation baselines.
 e.g., Fine-tuning T5-small on XSum, which is also the student's no-distillation baseline
 ```shell
 accelerate launch --multi_gpu --num_processes 2 --mixed_precision bf16 examples/hf_transformers/summarization.py \
@@ -182,11 +184,11 @@ gives the FSDP launch command.
 e.g., Distilling the fine-tuned T5-XL into the fine-tuned T5-small with on-policy GKD (forward KL)
 ```shell
 accelerate launch --multi_gpu --num_processes 2 --mixed_precision bf16 examples/hf_transformers/summarization.py \
-  --config configs/sample/xsum/on_policy_kd/t5_small_from_t5_xl.yaml \
-  --run_log log/xsum/on_policy_kd/t5_small_from_t5_xl.txt \
+  --config configs/sample/xsum/onpd/t5_small_from_t5_xl.yaml \
+  --run_log log/xsum/onpd/t5_small_from_t5_xl.txt \
   --seed 42
 ```
 
-Use `configs/sample/xsum/off_policy_kd/t5_small_from_t5_xl.yaml` for supervised KD, and
-`configs/sample/xsum/on_policy_kd/t5_small_from_t5_xl_reverse_kl.yaml` for on-policy GKD with reverse KL.
+Use `configs/sample/xsum/offpd/t5_small_from_t5_xl.yaml` for supervised KD, and
+`configs/sample/xsum/onpd/t5_small_from_t5_xl_reverse_kl.yaml` for on-policy GKD with reverse KL.
 Configs for T5-base and T5-large students follow the same naming.

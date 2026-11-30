@@ -4,7 +4,7 @@
 #          split into 90 % train / 5 % validation / 5 % test here).
 #
 # This is the *baseline* for the SmolLM2 on-policy KD configs in
-# configs/sample/alpaca/on_policy_kd/smollm2_135m_from_smollm2_{360m,1_7b}.yaml, trained only on the
+# configs/sample/alpaca/onpd/smollm2_135m_from_smollm2_{360m,1_7b}.yaml, trained only on the
 # off-policy cross-entropy over the reference completions (no teacher, no KL term). Since no teacher model is
 # defined, the example script builds a training box instead of a distillation box, and the criterion reduces
 # to the model (task) loss.
