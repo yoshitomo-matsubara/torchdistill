@@ -1,0 +1,159 @@
+# Sample config for plain instruction tuning (no teacher) using torchdistill.
+# Model:   GPT-2 (117M)
+# Dataset: tatsu-lab/alpaca  (instruction-following, train-split only;
+#          split into 90 % train / 5 % validation / 5 % test here).
+#
+# This is the *baseline* counterpart of configs/sample/alpaca/onpd/gpt2_from_gpt2_large.yaml:
+# the same student, dataset, split, sequence lengths, optimizer, scheduler and budget, trained only on the
+# off-policy cross-entropy over the reference completions (no teacher, no KL term). Since no teacher model is
+# defined, the example script builds a training box instead of a distillation box, and the criterion reduces
+# to the model (task) loss. Compare its test perplexity against the distilled student to measure the gain
+# attributable to distillation alone.
+#
+# Usage:
+#   accelerate launch examples/hf_transformers/causal_language_modeling.py \
+#     --config configs/sample/alpaca/instruction_tuning/gpt2.yaml \
+#     --run_log log/alpaca/instruction_tuning/gpt2.txt \
+#     --seed 42
+
+dependencies:
+  - name: 'custom'
+
+# Load Alpaca and create a 90/5/5 train/validation/test split (identical seed to the KD config for a fair comparison)
+datasets: &raw_datasets !import_call
+  key: 'torchdistill.datasets.util.split_dataset'
+  init:
+    kwargs:
+      dataset: !import_call
+        key: 'datasets.load_dataset'
+        init:
+          kwargs:
+            path: 'tatsu-lab/alpaca'
+            split: 'train'
+      lengths: [90, 5, 5]
+      generator_seed: 42
+      split_names: ['train', 'validation', 'test']
+      dataset_id: 'alpaca'
+
+preprocess:
+  prompt_key: 'instruction'
+  response_key: 'output'
+  max_prompt_length: 256
+  max_length: 512
+  base_split_name: 'train'
+  batched: True
+  use_chat_template: False
+  system_prompt:
+  dataset_id_map:
+    &train_dataset_id 'alpaca/train': 'train'
+    &val_dataset_id   'alpaca/val':   'validation'
+    &test_dataset_id  'alpaca/test':  'test'
+
+# No `teacher_model` entry here, which is what makes this a teacher-free baseline
+models:
+  model:
+    key: &model_key 'gpt2'
+    tokenizer_kwargs:
+      pretrained_model_name_or_path: *model_key
+      use_fast: True
+    model_kwargs:
+      pretrained_model_name_or_path: *model_key
+    _experiment: &experiment 'gpt2'
+    src_ckpt:
+    dst_ckpt: !join ['./resource/ckpt/alpaca/instruction_tuning/', *experiment]
+
+train:
+  log_freq: 100
+  num_epochs: &num_epochs 3
+  train_data_loader:
+    dataset_id: *train_dataset_id
+    sampler:
+      class_or_func: !import_get
+        key: 'torch.utils.data.RandomSampler'
+      kwargs:
+    kwargs:
+      batch_size: &train_batch_size 4
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+    requires_supp: False
+  val_data_loader:
+    dataset_id: *val_dataset_id
+    sampler: &val_sampler
+      class_or_func: !import_get
+        key: 'torch.utils.data.SequentialSampler'
+      kwargs:
+    kwargs:
+      batch_size: 8
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+    requires_supp: False
+  # No `pre_forward_proc`: there are no on-policy rollouts to generate without a teacher to score them
+  model:
+    # The batch carries the prompt tensors the instruction pipeline adds for on-policy rollouts;
+    # `forward_batch_as_kwargs` drops the entries the model's forward does not accept
+    forward_proc: 'forward_batch_as_kwargs'
+    adaptations:
+    sequential: []
+    forward_hook:
+      input: []
+      output: []
+    wrapper:
+    requires_grad: True
+    frozen_modules: []
+  optimizer:
+    key: 'optimizer_no_decay'
+    kwargs:
+      optimizer_key: 'AdamW'
+      lr: 5.0e-5
+      weight_decay: 0.0
+    filters_params: False
+    max_grad_norm: 1.0
+    grad_accum_step: &grad_accum_step 4
+  scheduler:
+    key: 'get_linear_schedule_with_warmup'
+    kwargs:
+      num_warmup_steps: 100
+      num_training_steps: !import_call
+        key: 'custom.optim.compute_num_training_steps'
+        init:
+          kwargs:
+            dataset: !access_by_index_or_key
+              data: *raw_datasets
+              index_or_key: 'train'
+            batch_size: *train_batch_size
+            num_epochs: *num_epochs
+            grad_accum_step: *grad_accum_step
+            world_size: 1
+    scheduling_step: 1
+  # L_total = L_task: the cross-entropy over the reference completions (prompt tokens are masked with -100),
+  # i.e. the `alpha = 1` corner of the KD config's weighted sum, with no sub terms
+  criterion:
+    key: 'WeightedSumLoss'
+    kwargs:
+      model_term:
+        weight: 1.0
+      sub_terms:
+    func2extract_model_loss: 'extract_transformers_loss'
+
+test:
+  test_data_loader:
+    dataset_id: *test_dataset_id
+    sampler: *val_sampler
+    kwargs:
+      batch_size: 8
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+
+# Optional: remove this block (or pass -disable_tracker) to run without trackio; logs/trackio/ in dst_ckpt is
+# then not created. Runs of all the alpaca configs share one project so they can be compared on one dashboard
+tracker:
+  engine: 'trackio'
+  kwargs:
+    project: 'torchdistill-alpaca'
+    name: !join ['instruction_tuning-', *experiment]

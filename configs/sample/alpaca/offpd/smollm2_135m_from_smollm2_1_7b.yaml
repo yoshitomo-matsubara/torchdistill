@@ -1,26 +1,26 @@
-# Sample config for on-policy LLM distillation using torchdistill.
-# Teacher: SmolLM2-360M-Instruct (360M) fine-tuned on Alpaca --> Student: SmolLM2-135M-Instruct (135M)
-#          (teacher checkpoint: yoshitomo-matsubara/smollm2_360m-alpaca-it)
+# Sample config for off-policy LLM distillation using torchdistill.
+# Teacher: SmolLM2-1.7B-Instruct (1.7B) fine-tuned on Alpaca --> Student: SmolLM2-135M-Instruct (135M)
+#          (teacher checkpoint: yoshitomo-matsubara/smollm2_1_7b-alpaca-it)
 # Dataset: tatsu-lab/alpaca  (instruction-following, train-split only;
 #          split into 90 % train / 5 % validation / 5 % test here).
 #
-# The teacher-free baseline for this config is
-# configs/sample/alpaca/instruction_tuning/smollm2_135m.yaml. For a fair comparison this config matches its
-# training budget (3 epochs at an effective batch size of 32, i.e. the same optimizer step count), optimizer,
-# learning rate and scheduler. It uses batch_size 8 with grad_accum_step 4 because batch_size 16 runs out of
-# memory on a T4 in the backward pass once a batch of long sequences arrives. batch_size 8 rather than 4 halves
-# the number of `generate` calls, which dominate the run time; fall back to batch_size 4 with grad_accum_step 8
-# if it runs out of memory. At 3 epochs this run does not fit in one free Colab session.
-#
-# SmolLM2 was pre-trained in bf16 and has a small (49,152-entry) vocabulary. Both matter on a free-tier
-# T4: the numerical range survives the fp16 downcast (unlike GPT-2, which never saw reduced precision),
-# and the fp32 log-softmax tensors the KD loss materializes stay around 400 MB rather than the ~1.2 GB a
-# 128k-vocab model would need. Expected footprint here: about 5-6 GB with mixed precision.
+# This is the off-policy counterpart of configs/sample/alpaca/onpd/smollm2_135m_from_smollm2_1_7b.yaml.
+# For a fair comparison, everything but the source of the scored sequences is kept identical: data split,
+# chat template, Alpaca-tuned teacher, batch size, grad_accum_step, epochs, optimizer, scheduler, loss weights
+# (alpha) and kl_type. The differences are confined to:
+#   - no `pre_forward_proc`: the student generates nothing, and both models are scored on the reference
+#     (dataset) completions instead of the student's rollouts
+#   - `forward_proc`: 'forward_batch_as_kwargs' for both models, instead of the `forward_on_policy_sequences*`
+#     procs. The student's task loss is the same cross-entropy over the reference completions either way
+#   - criterion sub term: `OffPolicyKDLoss` instead of `OnPolicyKDLoss`
+# The KL divergence is averaged per scored token in both configs, so the loss scales match even though the
+# on-policy config scores at most `max_new_tokens` (32) generated tokens while this one scores the whole
+# reference completion. Without generation, this run is much faster than its on-policy counterpart.
 #
 # Usage (add `--mixed_precision fp16` on a T4, or `bf16` on an L4/A100):
 #   accelerate launch examples/hf_transformers/causal_language_modeling.py \
-#     --config configs/sample/alpaca/on_policy_kd/smollm2_135m_from_smollm2_360m.yaml \
-#     --run_log log/alpaca/on_policy_kd/smollm2_135m_from_smollm2_360m.txt \
+#     --config configs/sample/alpaca/offpd/smollm2_135m_from_smollm2_1_7b.yaml \
+#     --run_log log/alpaca/offpd/smollm2_135m_from_smollm2_1_7b.txt \
 #     --seed 42
 
 dependencies:
@@ -62,9 +62,9 @@ preprocess:
 
 models:
   teacher_model:
-    # Alpaca-tuned teacher released from configs/sample/alpaca/instruction_tuning/smollm2_360m.yaml, not the
+    # Alpaca-tuned teacher released from configs/sample/alpaca/instruction_tuning/smollm2_1_7b.yaml, not the
     # off-the-shelf instruct checkpoint
-    key: &teacher_model_key 'yoshitomo-matsubara/smollm2_360m-alpaca-it'
+    key: &teacher_model_key 'yoshitomo-matsubara/smollm2_1_7b-alpaca-it'
     tokenizer_kwargs:
       pretrained_model_name_or_path: *teacher_model_key
       use_fast: True
@@ -87,9 +87,9 @@ models:
       # load in fp32 and let autocast do the casting. Use `torch_dtype` on transformers 4.x
       dtype: 'float32'
       pretrained_model_name_or_path: *student_model_key
-    _experiment: &student_experiment 'smollm2_135m_from_smollm2_360m'
+    _experiment: &student_experiment 'smollm2_135m_from_smollm2_1_7b'
     src_ckpt:
-    dst_ckpt: !join ['./resource/ckpt/alpaca/on_policy_kd/', *student_experiment]
+    dst_ckpt: !join ['./resource/ckpt/alpaca/offpd/', *student_experiment]
 
 train:
   log_freq: 100
@@ -101,7 +101,8 @@ train:
         key: 'torch.utils.data.RandomSampler'
       kwargs:
     kwargs:
-      batch_size: &train_batch_size 8
+      # Same as the on-policy counterpart for a fair comparison, not because of a memory limit here
+      batch_size: &train_batch_size 4
       num_workers: 2
       pin_memory: True
       drop_last: False
@@ -120,19 +121,11 @@ train:
       drop_last: False
     collate_fn: 'OnPolicyDataCollator'
     requires_supp: False
-  # `generate_on_policy_sequences` collects the on-policy rollouts before each forward process and stores
-  # them in the batch, so that the teacher and the student are scored on the sequences the student generated.
-  # These sequential decode steps per batch dominate the run time, so `max_new_tokens` is kept at 32 to keep the
-  # run time down; the run time scales roughly linearly with it
-  pre_forward_proc:
-    key: 'generate_on_policy_sequences'
-    kwargs:
-      max_new_tokens: 32
-      do_sample: True
-      temperature: 1.0
-      top_p: 0.9
+  # No `pre_forward_proc`: off-policy distillation scores the reference completions, so nothing is generated
   teacher:
-    forward_proc: 'forward_on_policy_sequences'
+    # The collated `input_ids` / `attention_mask` / `labels` are right-padded, so no explicit position ids are
+    # needed, and the prompt-only entries of the batch are dropped for models that do not accept them
+    forward_proc: 'forward_batch_as_kwargs'
     adaptations:
     sequential: []
     # The criterion reads the logits from the model output (module path '.'), so no forward hook is needed
@@ -143,9 +136,9 @@ train:
     requires_grad: False
     frozen_modules: []
   student:
-    # Scores the on-policy sequences and computes the off-policy task loss for the `model_term` below.
-    # Switch to 'forward_on_policy_sequences' to skip that second forward pass when `model_term` is removed
-    forward_proc: 'forward_on_policy_sequences_with_task_loss'
+    # A single forward pass yields both the logits for the KL term and the task loss over the reference
+    # completions, which the on-policy counterpart needs a second forward pass for
+    forward_proc: 'forward_batch_as_kwargs'
     adaptations:
     sequential: []
     forward_hook:
@@ -162,7 +155,7 @@ train:
       weight_decay: 0.0
     filters_params: False
     max_grad_norm: 1.0
-    grad_accum_step: &grad_accum_step 4
+    grad_accum_step: &grad_accum_step 8
   scheduler:
     key: 'get_linear_schedule_with_warmup'
     kwargs:
@@ -179,19 +172,20 @@ train:
             grad_accum_step: *grad_accum_step
             world_size: 1
     scheduling_step: 1
-  # L_total = alpha * L_task (off-policy cross-entropy) + (1 - alpha) * L_KD (on-policy KL divergence).
-  # Set the `model_term` weight to 0.0 (or remove the term) for pure on-policy distillation, and remove the
-  # `on_policy_kd` sub term to fall back to the baseline config's plain fine-tuning
+  # L_total = alpha * L_task (cross-entropy) + (1 - alpha) * L_KD (KL divergence), both over the reference
+  # completions. Set the `model_term` weight to 0.0 (or remove the term) for pure off-policy distillation
+  # (word-level KD), and remove the `off_policy_kd` sub term to fall back to the baseline config's plain
+  # fine-tuning
   criterion:
     key: 'WeightedSumLoss'
     kwargs:
       model_term:
-        # alpha: weight of the off-policy task loss
+        # alpha: weight of the task loss
         weight: 0.5
       sub_terms:
-        on_policy_kd:
+        off_policy_kd:
           criterion:
-            key: 'OnPolicyKDLoss'
+            key: 'OffPolicyKDLoss'
             kwargs:
               # 'forward': KL(p_teacher || p_student) - teacher-covering, recommended
               # 'reverse': KL(p_student || p_teacher) - mode-seeking
@@ -200,7 +194,7 @@ train:
               student_module_io: 'output'
               teacher_module_path: '.'
               teacher_module_io: 'output'
-          # 1 - alpha: weight of the on-policy KL divergence
+          # 1 - alpha: weight of the off-policy KL divergence
           weight: 0.5
     func2extract_model_loss: 'extract_transformers_loss'
 
@@ -221,4 +215,4 @@ tracker:
   engine: 'trackio'
   kwargs:
     project: 'torchdistill-alpaca'
-    name: !join ['on_policy_kd-', *student_experiment]
+    name: !join ['off_policy_kd-', *student_experiment]

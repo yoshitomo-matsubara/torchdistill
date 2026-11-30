@@ -3,7 +3,7 @@
 # Dataset: tatsu-lab/alpaca  (instruction-following, train-split only;
 #          split into 90 % train / 5 % validation / 5 % test here).
 #
-# Builds a task-adapted teacher for configs/sample/alpaca/on_policy_kd/smollm2_135m_from_smollm2_360m.yaml.
+# Builds a task-adapted teacher for configs/sample/alpaca/onpd/smollm2_135m_from_smollm2_360m.yaml.
 # The off-the-shelf instruct checkpoint never saw Alpaca's reference style, so the KL term would pull the
 # student toward a distribution the task loss is pulling it away from. The checkpoint of this run is released
 # as yoshitomo-matsubara/smollm2_360m-alpaca-it, which the on- and off-policy KD configs load from the Hub, so this

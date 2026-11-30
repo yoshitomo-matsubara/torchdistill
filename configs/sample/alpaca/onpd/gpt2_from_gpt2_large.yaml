@@ -1,30 +1,18 @@
 # Sample config for on-policy LLM distillation using torchdistill.
-# Teacher: SmolLM2-1.7B-Instruct (1.7B) fine-tuned on Alpaca --> Student: SmolLM2-135M-Instruct (135M)
-#          (teacher checkpoint: yoshitomo-matsubara/smollm2_1_7b-alpaca-it)
-# Dataset: tatsu-lab/alpaca  (instruction-following, train-split only;
-#          split into 90 % train / 5 % validation / 5 % test here).
+# Teacher: GPT-2 Large (774M) --> Student: GPT-2 (117M)
+# Dataset:  tatsu-lab/alpaca  (instruction-following, train-split only;
+#           split into 90 % train / 5 % validation / 5 % test here).
 #
-# The teacher-free baseline for this config is
-# configs/sample/alpaca/instruction_tuning/smollm2_135m.yaml. For a fair comparison this config matches its
-# training budget (3 epochs at an effective batch size of 32, i.e. the same optimizer step count), optimizer,
-# learning rate and scheduler. It keeps batch_size 4 with grad_accum_step 8 to leave T4 headroom for the 1.7B
-# teacher. At 3 epochs this run does not fit in one free Colab session.
-#
-# SmolLM2 was pre-trained in bf16 and has a small (49,152-entry) vocabulary. Both matter on a free-tier
-# T4: the numerical range survives the fp16 downcast (unlike GPT-2, which never saw reduced precision),
-# and the fp32 log-softmax tensors the KD loss materializes stay around 400 MB rather than the ~1.2 GB a
-# 128k-vocab model would need. Expected footprint here: about 8 GB with mixed precision.
-#
-# Usage (add `--mixed_precision fp16` on a T4, or `bf16` on an L4/A100):
+# Usage:
 #   accelerate launch examples/hf_transformers/causal_language_modeling.py \
-#     --config configs/sample/alpaca/on_policy_kd/smollm2_135m_from_smollm2_1_7b.yaml \
-#     --run_log log/alpaca/on_policy_kd/smollm2_135m_from_smollm2_1_7b.txt \
+#     --config configs/sample/alpaca/onpd/gpt2_from_gpt2_large.yaml \
+#     --run_log log/alpaca/onpd/gpt2_from_gpt2_large.txt \
 #     --seed 42
 
 dependencies:
   - name: 'custom'
 
-# Load Alpaca and create a 90/5/5 train/validation/test split (identical seed to the baseline config)
+# Load Alpaca and create a 90/5/5 train/validation/test split
 datasets: &raw_datasets !import_call
   key: 'torchdistill.datasets.util.split_dataset'
   init:
@@ -47,12 +35,8 @@ preprocess:
   max_length: 512
   base_split_name: 'train'
   batched: True
-  # The prompts are wrapped in SmolLM2's chat template, which the instruct tokenizer ships. Switch to the
-  # base checkpoints (drop the '-Instruct' suffix) and set this to False for a base-model experiment; the
-  # tokenizer and vocabulary are shared across the whole SmolLM2 suite either way, which is what lets the
-  # token-level KL divergence below compare the two models' logits position by position
-  use_chat_template: True
-  system_prompt: 'You are a helpful assistant.'
+  use_chat_template: False
+  system_prompt:
   dataset_id_map:
     &train_dataset_id 'alpaca/train': 'train'
     &val_dataset_id   'alpaca/val':   'validation'
@@ -60,34 +44,22 @@ preprocess:
 
 models:
   teacher_model:
-    # Alpaca-tuned teacher released from configs/sample/alpaca/instruction_tuning/smollm2_1_7b.yaml, not the
-    # off-the-shelf instruct checkpoint
-    key: &teacher_model_key 'yoshitomo-matsubara/smollm2_1_7b-alpaca-it'
+    key: &teacher_model_key 'gpt2-large'
     tokenizer_kwargs:
       pretrained_model_name_or_path: *teacher_model_key
       use_fast: True
     model_kwargs:
-      # SmolLM2's config.json declares bfloat16 and transformers 5.x honors it on load, which would
-      # leave the trainable weights in pure bf16 and break the fp16 GradScaler under
-      # `accelerate launch --mixed_precision fp16`. Mixed precision needs fp32 master weights, so
-      # load in fp32 and let autocast do the casting. Use `torch_dtype` on transformers 4.x
-      dtype: 'float32'
       pretrained_model_name_or_path: *teacher_model_key
   student_model:
-    key: &student_model_key 'HuggingFaceTB/SmolLM2-135M-Instruct'
+    key: &student_model_key 'gpt2'
     tokenizer_kwargs:
       pretrained_model_name_or_path: *student_model_key
       use_fast: True
     model_kwargs:
-      # SmolLM2's config.json declares bfloat16 and transformers 5.x honors it on load, which would
-      # leave the trainable weights in pure bf16 and break the fp16 GradScaler under
-      # `accelerate launch --mixed_precision fp16`. Mixed precision needs fp32 master weights, so
-      # load in fp32 and let autocast do the casting. Use `torch_dtype` on transformers 4.x
-      dtype: 'float32'
       pretrained_model_name_or_path: *student_model_key
-    _experiment: &student_experiment 'smollm2_135m_from_smollm2_1_7b'
+    _experiment: &student_experiment !join [*student_model_key, '_from_', *teacher_model_key]
     src_ckpt:
-    dst_ckpt: !join ['./resource/ckpt/alpaca/on_policy_kd/', *student_experiment]
+    dst_ckpt: !join ['./resource/ckpt/alpaca/onpd/', *student_experiment]
 
 train:
   log_freq: 100
@@ -119,13 +91,11 @@ train:
     collate_fn: 'OnPolicyDataCollator'
     requires_supp: False
   # `generate_on_policy_sequences` collects the on-policy rollouts before each forward process and stores
-  # them in the batch, so that the teacher and the student are scored on the sequences the student generated.
-  # These sequential decode steps per batch dominate the run time, so `max_new_tokens` is kept at 32 to keep the
-  # run time down; the run time scales roughly linearly with it
+  # them in the batch, so that the teacher and the student are scored on the sequences the student generated
   pre_forward_proc:
     key: 'generate_on_policy_sequences'
     kwargs:
-      max_new_tokens: 32
+      max_new_tokens: 64
       do_sample: True
       temperature: 1.0
       top_p: 0.9
@@ -134,6 +104,12 @@ train:
     adaptations:
     sequential: []
     # The criterion reads the logits from the model output (module path '.'), so no forward hook is needed
+    # here. To capture the I/O of specific modules at every generated token instead, add e.g.
+    #   forward_hook:
+    #     output: ['lm_head']
+    #     accumulates: ['lm_head']
+    #     stacks_accumulated: ['lm_head']
+    # which appends one entry per call and stacks them into a single tensor for the criterion
     forward_hook:
       input: []
       output: []
@@ -160,7 +136,7 @@ train:
       weight_decay: 0.0
     filters_params: False
     max_grad_norm: 1.0
-    grad_accum_step: &grad_accum_step 8
+    grad_accum_step: &grad_accum_step 4
   scheduler:
     key: 'get_linear_schedule_with_warmup'
     kwargs:
@@ -179,7 +155,7 @@ train:
     scheduling_step: 1
   # L_total = alpha * L_task (off-policy cross-entropy) + (1 - alpha) * L_KD (on-policy KL divergence).
   # Set the `model_term` weight to 0.0 (or remove the term) for pure on-policy distillation, and remove the
-  # `on_policy_kd` sub term to fall back to the baseline config's plain fine-tuning
+  # `on_policy_kd` sub term for standard fine-tuning
   criterion:
     key: 'WeightedSumLoss'
     kwargs:
@@ -191,8 +167,8 @@ train:
           criterion:
             key: 'OnPolicyKDLoss'
             kwargs:
-              # 'forward': KL(p_teacher || p_student) - teacher-covering, recommended
-              # 'reverse': KL(p_student || p_teacher) - mode-seeking
+              # 'forward': KL(p_teacher || p_student) — teacher-covering, recommended
+              # 'reverse': KL(p_student || p_teacher) — mode-seeking
               kl_type: 'forward'
               student_module_path: '.'
               student_module_io: 'output'
