@@ -726,6 +726,17 @@ class AutoregressiveKDLossUnitTest(TestCase):
             loss = self._compute_loss(OffPolicyKDLoss(kl_type=kl_type), {'labels': labels})
             assert torch.allclose(loss, self._manual_kl(scored_pairs, kl_type), atol=1e-6)
 
+    def test_reverse_kl_gradient_is_finite_for_underflowing_student_probabilities(self):
+        labels = torch.randint(0, self.vocab_size, (self.batch_size, self.seq_len))
+        student_logits = self.student_logits.clone()
+        # exp(-120) underflows to 0 in fp32, like T5's never-trained vocabulary rows after fine-tuning
+        student_logits[..., -1] -= 120.0
+        student_logits.requires_grad_(True)
+        loss = self._compute_loss(OffPolicyKDLoss(kl_type='reverse'), {'labels': labels}, student_logits=student_logits)
+        loss.backward()
+        assert torch.isfinite(loss)
+        assert torch.isfinite(student_logits.grad).all()
+
     def test_off_policy_custom_label_key_and_ignore_index(self):
         labels = torch.randint(0, self.vocab_size, (self.batch_size, self.seq_len))
         labels[:, :self.prompt_length] = -1
