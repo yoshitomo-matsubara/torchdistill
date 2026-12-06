@@ -190,5 +190,5 @@ accelerate launch --multi_gpu --num_processes 2 --mixed_precision bf16 examples/
 ```
 
 Use `configs/sample/xsum/offpd/t5_small_from_t5_xl.yaml` for supervised KD, and
-`configs/sample/xsum/onpd/t5_small_from_t5_xl_reverse_kl.yaml` for on-policy GKD with reverse KL.
+`configs/sample/xsum/onpd_reverse_kl/t5_small_from_t5_xl.yaml` for on-policy GKD with reverse KL.
 Configs for T5-base and T5-large students follow the same naming.
