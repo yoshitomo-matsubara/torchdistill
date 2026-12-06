@@ -2155,8 +2155,9 @@ class AutoregressiveKDLoss(nn.Module):
         if self.kl_type == 'forward':
             # KL(p_teacher ∥ p_student): the gradient flows through the student log-probabilities
             return kl_div(student_log_probs, teacher_log_probs.detach().exp(), reduction='batchmean')
-        # KL(p_student ∥ p_teacher): the gradient flows through the student probabilities
-        return kl_div(teacher_log_probs.detach(), student_log_probs.exp(), reduction='batchmean')
+        # KL(p_student ∥ p_teacher): the gradient flows through the student probabilities. The target stays in log
+        # space: a student probability that underflows to 0 would otherwise make its gradient 0 * log(0) = NaN
+        return kl_div(teacher_log_probs.detach(), student_log_probs, reduction='batchmean', log_target=True)
 
 
 @register_mid_level_loss
