@@ -19,6 +19,9 @@ dependencies = [
     "cython",
 ]
 
+[project.scripts]
+torchdistill = "torchdistill.cli.main:run"
+
 [project.optional-dependencies]
 test = ["pytest"]
 docs = ["sphinx", "sphinx_rtd_theme", "sphinx_sitemap"]

@@ -216,6 +216,19 @@ pipenv install "-e ."
 ```
 
 
+## Checkpoint CLI
+
+Inspect a checkpoint or extract its components into separate files.
+
+```bash
+torchdistill ckpt inspect --src checkpoint.pt
+torchdistill ckpt extract --src checkpoint.pt --dst extracted
+torchdistill ckpt extract --src checkpoint.pt --key model --dst weights.pt
+```
+
+See the [checkpoint CLI guide](docs/source/cli.rst) for filtering with `strip`, comparing with `diff`,
+and loading checkpoints containing custom objects.
+
 ## Issues / Questions / Requests / Pull Requests
 Feel free to create an issue if you find a bug.  
 If you have either a question or feature request, start a new discussion [here](https://github.com/yoshitomo-matsubara/torchdistill/discussions).
