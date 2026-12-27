@@ -1,5 +1,5 @@
-CLI
-===
+torchdistill CLI
+================
 
 Checkpoint
 ----------
