@@ -31,6 +31,7 @@ instead of this GitHub repository.
 
    usage
    package
+   cli
 
 .. toctree::
    :maxdepth: 2
