@@ -10,10 +10,10 @@ cache:
   directories: $HOME/.cache/
 
 python:
-  - "3.10"
   - "3.11"
   - "3.12"
   - "3.13"
+  - "3.14"
 
 install:
   - pip install setuptools --upgrade
