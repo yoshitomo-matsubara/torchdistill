@@ -19,7 +19,7 @@ sc2bench
 * Code: https://github.com/yoshitomo-matsubara/sc2-benchmark
 
 This framework was built on PyTorch and designed to benchmark SC2 methods, *Supervised Compression for Split Computing*.
-It is pip-installable and published as a PyPI package i.e., you can install it by :code:`pip3 install sc2bench`
+It is pip-installable and published as a PyPI package i.e., you can install it by :code:`pip install sc2bench`
 
 
 -----

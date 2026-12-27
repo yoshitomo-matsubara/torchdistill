@@ -196,23 +196,20 @@ models:
 
 
 ## How to setup
-- Python >= 3.9
-- pipenv (optional)
+- Python >= 3.10
+- torchdistill v1.2.0 is the last release to support Python 3.10.
+- Subsequent releases will require Python 3.11 or later.
 
-### Install by pip/pipenv
+### Install by pip
 ```
-pip3 install torchdistill
-# or use pipenv
-pipenv install torchdistill
+pip install torchdistill
 ```
 
 ### Install from this repository (not recommended)
 ```
 git clone https://github.com/yoshitomo-matsubara/torchdistill.git
 cd torchdistill/
-pip3 install -e .
-# or use pipenv
-pipenv install "-e ."
+pip install -e .
 ```
 
 

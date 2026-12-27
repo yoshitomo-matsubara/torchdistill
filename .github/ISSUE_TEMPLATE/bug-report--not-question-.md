@@ -24,9 +24,9 @@ A clear and concise description of what you expected to happen.
 
 
 **Environment (please complete the following information):**
- - OS: [e.g. Ubuntu 20.04 LTS]
- - Python ver. [e.g. 3.8]
- - torchdistill ver. [e.g. v0.3.2]
+ - OS: [e.g. Ubuntu 26.04 LTS]
+ - Python ver. [e.g. 3.10]
+ - torchdistill ver. [e.g. v.1.2.0]
 
 
 **Additional context**
