@@ -9,13 +9,13 @@ description = "A Modular, Configuration-Driven Framework for Knowledge Distillat
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Yoshitomo Matsubara" }]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "torch>=2.12.0",
-    "torchvision>=0.27.0",
-    "numpy",
+    "torch>=2.15.0",
+    "torchvision>=0.29.1",
+    "numpy>=2.3.0",
     "pyyaml>=6.0",
-    "scipy",
+    "scipy>=1.16.0",
     "cython",
 ]
 
@@ -24,7 +24,7 @@ torchdistill = "torchdistill.cli.main:run"
 
 [project.optional-dependencies]
 test = ["pytest"]
-docs = ["sphinx", "sphinx_rtd_theme", "sphinx_sitemap"]
+docs = ["sphinx>=8.2.0", "sphinx_rtd_theme", "sphinx_sitemap"]
 
 [project.urls]
 Repository = "https://github.com/yoshitomo-matsubara/torchdistill"

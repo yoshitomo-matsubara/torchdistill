@@ -196,7 +196,7 @@ models:
 
 
 ## How to setup
-- Python >= 3.10
+- Python >= 3.11
 - torchdistill v1.2.0 is the last release to support Python 3.10.
 - Subsequent releases will require Python 3.11 or later.
 
