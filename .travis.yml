@@ -17,7 +17,7 @@ python:
 
 install:
   - pip install setuptools --upgrade
-  - pip install .
+  - pip install '.[test]'
 
 script:
-  - python -m pytest
+  - pytest

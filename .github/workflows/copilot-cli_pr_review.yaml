@@ -11,11 +11,11 @@ jobs:
       contents: read
     steps:
       - name: Set up Node.js environment
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '26'
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
       - name: Install GitHub Copilot
@@ -42,8 +42,8 @@ jobs:
           printf '\nThe full PR diff is provided below. Do not run any commands or use any tools — base your review solely on this diff.\n\n' >> prompt.txt
           cat pr_diff.txt >> prompt.txt
 
-          # Run Copilot CLI with the assembled prompt
-          copilot -p "$(cat prompt.txt)" --no-ask-user > review_output.md
+          # Large diffs can exceed the OS limit for a single command-line argument.
+          copilot --no-ask-user < prompt.txt > review_output.md
       - name: Check for critical issues
         id: check_issues
         run: |
