@@ -1,0 +1,200 @@
+# Sample config for on-policy LLM distillation using torchdistill.
+# Token-normalized variant. Each scored token has equal weight within the local micro-batch.
+# Teacher: GPT-2 Large (774M) --> Student: GPT-2 (117M)
+# Dataset:  tatsu-lab/alpaca  (instruction-following, train-split only;
+#           split into 90 % train / 5 % validation / 5 % test here).
+#
+# Usage:
+#   accelerate launch examples/hf_transformers/causal_language_modeling.py \
+#     --config configs/sample/alpaca/onpd_token/gpt2_from_gpt2_large.yaml \
+#     --run_log log/alpaca/onpd_token/gpt2_from_gpt2_large.txt \
+#     --seed 42
+
+dependencies:
+  - name: 'custom'
+
+# Load Alpaca and create a 90/5/5 train/validation/test split
+datasets: &raw_datasets !import_call
+  key: 'torchdistill.datasets.util.split_dataset'
+  init:
+    kwargs:
+      dataset: !import_call
+        key: 'datasets.load_dataset'
+        init:
+          kwargs:
+            path: 'tatsu-lab/alpaca'
+            split: 'train'
+      lengths: [90, 5, 5]
+      generator_seed: 42
+      split_names: ['train', 'validation', 'test']
+      dataset_id: 'alpaca'
+
+preprocess:
+  prompt_key: 'instruction'
+  response_key: 'output'
+  max_prompt_length: 256
+  max_length: 512
+  base_split_name: 'train'
+  batched: True
+  use_chat_template: False
+  system_prompt:
+  dataset_id_map:
+    &train_dataset_id 'alpaca/train': 'train'
+    &val_dataset_id   'alpaca/val':   'validation'
+    &test_dataset_id  'alpaca/test':  'test'
+
+models:
+  teacher_model:
+    key: &teacher_model_key 'gpt2-large'
+    tokenizer_kwargs:
+      pretrained_model_name_or_path: *teacher_model_key
+      use_fast: True
+    model_kwargs:
+      pretrained_model_name_or_path: *teacher_model_key
+  student_model:
+    key: &student_model_key 'gpt2'
+    tokenizer_kwargs:
+      pretrained_model_name_or_path: *student_model_key
+      use_fast: True
+    model_kwargs:
+      pretrained_model_name_or_path: *student_model_key
+    _experiment: &student_experiment !join [*student_model_key, '_from_', *teacher_model_key]
+    src_ckpt:
+    dst_ckpt: !join ['./resource/ckpt/alpaca/onpd_token/', *student_experiment]
+
+train:
+  log_freq: 100
+  num_epochs: &num_epochs 3
+  train_data_loader:
+    dataset_id: *train_dataset_id
+    sampler:
+      class_or_func: !import_get
+        key: 'torch.utils.data.RandomSampler'
+      kwargs:
+    kwargs:
+      batch_size: &train_batch_size 4
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+    requires_supp: False
+  val_data_loader:
+    dataset_id: *val_dataset_id
+    sampler: &val_sampler
+      class_or_func: !import_get
+        key: 'torch.utils.data.SequentialSampler'
+      kwargs:
+    kwargs:
+      batch_size: 8
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+    requires_supp: False
+  # `generate_on_policy_sequences` collects the on-policy rollouts before each forward process and stores
+  # them in the batch, so that the teacher and the student are scored on the sequences the student generated
+  pre_forward_proc:
+    key: 'generate_on_policy_sequences'
+    kwargs:
+      max_new_tokens: 64
+      do_sample: True
+      temperature: 1.0
+      top_p: 0.9
+  teacher:
+    forward_proc: 'forward_on_policy_sequences'
+    adaptations:
+    sequential: []
+    # The criterion reads the logits from the model output (module path '.'), so no forward hook is needed
+    # here. To capture the I/O of specific modules at every generated token instead, add e.g.
+    #   forward_hook:
+    #     output: ['lm_head']
+    #     accumulates: ['lm_head']
+    #     stacks_accumulated: ['lm_head']
+    # which appends one entry per call and stacks them into a single tensor for the criterion
+    forward_hook:
+      input: []
+      output: []
+    wrapper:
+    requires_grad: False
+    frozen_modules: []
+  student:
+    # Scores the on-policy sequences and computes the off-policy task loss for the `model_term` below.
+    # Switch to 'forward_on_policy_sequences' to skip that second forward pass when `model_term` is removed
+    forward_proc: 'forward_on_policy_sequences_with_task_loss'
+    adaptations:
+    sequential: []
+    forward_hook:
+      input: []
+      output: []
+    wrapper:
+    requires_grad: True
+    frozen_modules: []
+  optimizer:
+    key: 'optimizer_no_decay'
+    kwargs:
+      optimizer_key: 'AdamW'
+      lr: 5.0e-5
+      weight_decay: 0.0
+    filters_params: False
+    max_grad_norm: 1.0
+    grad_accum_step: &grad_accum_step 4
+  scheduler:
+    key: 'get_linear_schedule_with_warmup'
+    kwargs:
+      num_warmup_steps: 100
+      num_training_steps: !import_call
+        key: 'custom.optim.compute_num_training_steps'
+        init:
+          kwargs:
+            dataset: !access_by_index_or_key
+              data: *raw_datasets
+              index_or_key: 'train'
+            batch_size: *train_batch_size
+            num_epochs: *num_epochs
+            grad_accum_step: *grad_accum_step
+            world_size: 1
+    scheduling_step: 1
+  # L_total = alpha * L_task (off-policy cross-entropy) + (1 - alpha) * L_KD (on-policy KL divergence).
+  # Set the `model_term` weight to 0.0 (or remove the term) for pure on-policy distillation, and remove the
+  # `on_policy_kd` sub term for standard fine-tuning
+  criterion:
+    key: 'WeightedSumLoss'
+    kwargs:
+      model_term:
+        # alpha: weight of the off-policy task loss
+        weight: 0.5
+      sub_terms:
+        on_policy_kd:
+          criterion:
+            key: 'OnPolicyKDLoss'
+            kwargs:
+              # 'forward': KL(p_teacher || p_student) — teacher-covering, recommended
+              # 'reverse': KL(p_student || p_teacher) — mode-seeking
+              kl_type: 'forward'
+              normalization: 'token'
+              student_module_path: '.'
+              student_module_io: 'output'
+              teacher_module_path: '.'
+              teacher_module_io: 'output'
+          # 1 - alpha: weight of the on-policy KL divergence
+          weight: 0.5
+    func2extract_model_loss: 'extract_transformers_loss'
+
+test:
+  test_data_loader:
+    dataset_id: *test_dataset_id
+    sampler: *val_sampler
+    kwargs:
+      batch_size: 8
+      num_workers: 2
+      pin_memory: True
+      drop_last: False
+    collate_fn: 'OnPolicyDataCollator'
+
+# Optional: remove this block (or pass -disable_tracker) to run without trackio; logs/trackio/ in dst_ckpt is
+# then not created. Runs of all the alpaca configs share one project so they can be compared on one dashboard
+tracker:
+  engine: 'trackio'
+  kwargs:
+    project: 'torchdistill-alpaca'
+    name: !join ['onpd_token-', *student_experiment]
