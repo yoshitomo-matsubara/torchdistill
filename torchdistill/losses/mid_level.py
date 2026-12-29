@@ -2088,7 +2088,7 @@ class AutoregressiveKDLoss(nn.Module):
     lines up with the elements at ``[start:]``. Nothing else is assumed about the elements, which can be text
     tokens as well as e.g., audio or vector-quantized image tokens.
 
-    The KL divergence is averaged over the scored positions.
+    Normalization is local to the batch supplied to this loss.
 
     :param kl_type: 'forward' for KL(p_teacher ∥ p_student), which is teacher-covering, or 'reverse' for KL(p_student ∥ p_teacher), which is mode-seeking.
     :type kl_type: str
@@ -2102,6 +2102,9 @@ class AutoregressiveKDLoss(nn.Module):
     :type teacher_module_io: str
     :param teacher_temperature: softmax temperature applied to the teacher logits.
     :type teacher_temperature: float
+    :param normalization: 'token' averages all scored positions. 'sequence' (default) averages the scored
+        positions within each sequence, then averages nonempty sequences equally.
+    :type normalization: str
 
     .. note::
         If the module output has ``logits`` attribute (e.g., ``CausalLMOutput`` of Hugging Face transformers),
@@ -2109,13 +2112,17 @@ class AutoregressiveKDLoss(nn.Module):
     """
     def __init__(
             self, kl_type='forward', student_module_path=SELF_MODULE_PATH, student_module_io='output',
-            teacher_module_path=SELF_MODULE_PATH, teacher_module_io='output', teacher_temperature=1.0, **kwargs
+            teacher_module_path=SELF_MODULE_PATH, teacher_module_io='output', teacher_temperature=1.0,
+            normalization='sequence', **kwargs
     ):
         super().__init__()
         if kl_type not in ('forward', 'reverse'):
             raise ValueError(f'kl_type `{kl_type}` should be either `forward` or `reverse`')
+        if normalization not in ('token', 'sequence'):
+            raise ValueError(f'normalization `{normalization}` should be either `token` or `sequence`')
 
         self.kl_type = kl_type
+        self.normalization = normalization
         self.student_module_path = student_module_path
         self.student_module_io = student_module_io
         self.teacher_module_path = teacher_module_path
@@ -2152,12 +2159,23 @@ class AutoregressiveKDLoss(nn.Module):
 
         student_log_probs = torch.log_softmax(student_logits[:, logit_slice, :], dim=-1)[scored_mask]
         teacher_log_probs = torch.log_softmax(teacher_logits, dim=-1)[scored_mask]
+        reduction = 'batchmean' if self.normalization == 'token' else 'none'
         if self.kl_type == 'forward':
-            # KL(p_teacher ∥ p_student): the gradient flows through the student log-probabilities
-            return kl_div(student_log_probs, teacher_log_probs.detach().exp(), reduction='batchmean')
-        # KL(p_student ∥ p_teacher): the gradient flows through the student probabilities. The target stays in log
-        # space: a student probability that underflows to 0 would otherwise make its gradient 0 * log(0) = NaN
-        return kl_div(teacher_log_probs.detach(), student_log_probs, reduction='batchmean', log_target=True)
+            loss = kl_div(student_log_probs, teacher_log_probs.detach().exp(), reduction=reduction)
+        else:
+            # A student probability that underflows to zero can produce NaN gradients outside log space.
+            loss = kl_div(teacher_log_probs.detach(), student_log_probs, reduction=reduction, log_target=True)
+
+        if self.normalization == 'token':
+            return loss
+
+        # Restore sequence membership only after reducing the vocabulary dimension.
+        token_losses = loss.sum(dim=-1)
+        if token_losses.dtype in (torch.float16, torch.bfloat16):
+            token_losses = token_losses.float()
+        position_losses = token_losses.new_zeros(scored_mask.shape).masked_scatter_(scored_mask, token_losses)
+        lengths = scored_mask.sum(dim=1)
+        return (position_losses.sum(dim=1) / lengths.clamp_min(1)).sum() / (lengths > 0).sum()
 
 
 @register_mid_level_loss
@@ -2188,6 +2206,8 @@ class OnPolicyKDLoss(AutoregressiveKDLoss):
     :type teacher_module_io: str
     :param teacher_temperature: softmax temperature applied to the teacher logits.
     :type teacher_temperature: float
+    :param normalization: 'token' weights tokens equally, 'sequence' (default) weights nonempty responses equally.
+    :type normalization: str
 
     .. code-block:: yaml
        :caption: An example YAML to instantiate :class:`OnPolicyKDLoss` for a teacher-student pair of causal language models in Hugging Face transformers.
@@ -2228,6 +2248,8 @@ class OffPolicyKDLoss(AutoregressiveKDLoss):
     :type teacher_module_io: str
     :param teacher_temperature: softmax temperature applied to the teacher logits.
     :type teacher_temperature: float
+    :param normalization: 'token' weights tokens equally, 'sequence' (default) weights nonempty responses equally.
+    :type normalization: str
     :param label_key: key of the labels in the targets, aligned with the input elements.
     :type label_key: str
     :param ignore_index: label value of the positions to be excluded e.g., prompt and padding.
