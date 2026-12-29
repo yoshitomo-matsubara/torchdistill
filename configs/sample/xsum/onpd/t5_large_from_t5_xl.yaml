@@ -10,7 +10,7 @@
 # the teacher and the student are both scored on it; there is no task (cross-entropy) loss, as in the GKD
 # objective. Its off-policy counterpart is configs/sample/xsum/offpd/t5_large_from_t5_xl.yaml.
 #
-# Hyperparameters from the paper's Table A.1 and Appendix A.3: 40,000 steps at batch size 32, Adafactor with
+# Hyperparameters from the paper's Table A.1 and Appendix A.4: 40,000 steps at batch size 32, Adafactor with
 # LR 3.0e-4, linear warmup over 2,000 steps, constant, linear cooldown to 0 from step 30,000, dropout 0.0,
 # input/output length 1024/64, teacher temperature 1 (the paper's setting for greedy evaluation), and the last
 # checkpoint is reported. Both fine-tuned checkpoints come from the Hub, so no fine-tuning run is needed.

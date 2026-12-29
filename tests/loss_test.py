@@ -715,6 +715,49 @@ class AutoregressiveKDLossUnitTest(TestCase):
         with self.assertRaises(ValueError):
             OffPolicyKDLoss(kl_type='symmetric')
 
+    def test_invalid_normalization_raises(self):
+        with self.assertRaisesRegex(ValueError, 'normalization'):
+            OnPolicyKDLoss(normalization='batch')
+
+    def test_normalization_with_unequal_response_lengths(self):
+        labels = torch.full((2, 7), -100)
+        labels[0, 3:6] = 1
+        labels[1, 4] = 1
+        aligned_labels = torch.full_like(labels, -100)
+        aligned_labels[:, :-1] = labels[:, 1:]
+        cases = (
+            (OnPolicyKDLoss, dict(), {'prompt_length': 3, 'completion_mask': labels[:, 3:] != -100}),
+            (OffPolicyKDLoss, dict(), {'labels': labels}),
+            (OffPolicyKDLoss, {'shift_labels': False}, {'labels': aligned_labels}),
+        )
+        self.student_logits.requires_grad_()
+        self.teacher_logits.requires_grad_()
+        for kl_type in ('forward', 'reverse'):
+            first = self._manual_kl([(0, 3), (0, 4), (0, 5)], kl_type)
+            second = self._manual_kl([(1, 4)], kl_type)
+            for normalization, expected in (('sequence', (first + second) / 2), ('token', (3 * first + second) / 4)):
+                expected_grad, = torch.autograd.grad(expected, self.student_logits, retain_graph=True)
+                for cls, kwargs, targets in cases:
+                    with self.subTest(loss=cls.__name__, kwargs=kwargs, kl=kl_type, normalization=normalization):
+                        criterion = cls(kl_type=kl_type, normalization=normalization, **kwargs)
+                        loss = self._compute_loss(criterion, targets)
+                        torch.testing.assert_close(loss, expected)
+                        grad, teacher_grad = torch.autograd.grad(
+                            loss, (self.student_logits, self.teacher_logits), allow_unused=True
+                        )
+                        torch.testing.assert_close(grad, expected_grad)
+                        self.assertIsNone(teacher_grad)
+                        if normalization == 'sequence':
+                            default = self._compute_loss(cls(kl_type=kl_type, **kwargs), targets)
+                            self.assertTrue(torch.equal(default, loss))
+
+    def test_sequence_normalization_skips_empty_responses(self):
+        criterion = OffPolicyKDLoss(normalization='sequence')
+        labels = torch.full((self.batch_size, self.seq_len), -100)
+        labels[0, 2] = 1
+        loss = self._compute_loss(criterion, {'labels': labels})
+        torch.testing.assert_close(loss, self._manual_kl([(0, 2)], 'forward'))
+
     def test_off_policy_scores_positions_with_labels(self):
         labels = torch.randint(0, self.vocab_size, (self.batch_size, self.seq_len))
         labels[:, :self.prompt_length] = -100
@@ -723,7 +766,7 @@ class AutoregressiveKDLossUnitTest(TestCase):
             (b, t) for b in range(self.batch_size) for t in range(1, self.seq_len) if labels[b, t] != -100
         ]
         for kl_type in ('forward', 'reverse'):
-            loss = self._compute_loss(OffPolicyKDLoss(kl_type=kl_type), {'labels': labels})
+            loss = self._compute_loss(OffPolicyKDLoss(kl_type=kl_type, normalization='token'), {'labels': labels})
             assert torch.allclose(loss, self._manual_kl(scored_pairs, kl_type), atol=1e-6)
 
     def test_reverse_kl_gradient_is_finite_for_underflowing_student_probabilities(self):
@@ -732,10 +775,12 @@ class AutoregressiveKDLossUnitTest(TestCase):
         # exp(-120) underflows to 0 in fp32, like T5's never-trained vocabulary rows after fine-tuning
         student_logits[..., -1] -= 120.0
         student_logits.requires_grad_(True)
-        loss = self._compute_loss(OffPolicyKDLoss(kl_type='reverse'), {'labels': labels}, student_logits=student_logits)
-        loss.backward()
-        assert torch.isfinite(loss)
-        assert torch.isfinite(student_logits.grad).all()
+        for normalization in ('token', 'sequence'):
+            criterion = OffPolicyKDLoss(kl_type='reverse', normalization=normalization)
+            loss = self._compute_loss(criterion, {'labels': labels}, student_logits=student_logits)
+            grad, = torch.autograd.grad(loss, student_logits)
+            assert torch.isfinite(loss)
+            assert torch.isfinite(grad).all()
 
     def test_off_policy_custom_label_key_and_ignore_index(self):
         labels = torch.randint(0, self.vocab_size, (self.batch_size, self.seq_len))
@@ -754,7 +799,8 @@ class AutoregressiveKDLossUnitTest(TestCase):
             (b, t + 1) for b in range(self.batch_size) for t in range(self.seq_len) if labels[b, t] != -100
         ]
         for kl_type in ('forward', 'reverse'):
-            loss = self._compute_loss(OffPolicyKDLoss(kl_type=kl_type, shift_labels=False), {'labels': labels})
+            criterion = OffPolicyKDLoss(kl_type=kl_type, shift_labels=False, normalization='token')
+            loss = self._compute_loss(criterion, {'labels': labels})
             assert torch.allclose(loss, self._manual_kl(scored_pairs, kl_type), atol=1e-6)
 
     def test_teacher_temperature_scales_teacher_logits_only(self):
@@ -775,7 +821,7 @@ class AutoregressiveKDLossUnitTest(TestCase):
             for t in range(completion_mask.shape[1]) if completion_mask[b, t]
         ]
         for kl_type in ('forward', 'reverse'):
-            loss = self._compute_loss(OnPolicyKDLoss(kl_type=kl_type), targets)
+            loss = self._compute_loss(OnPolicyKDLoss(kl_type=kl_type, normalization='token'), targets)
             assert torch.allclose(loss, self._manual_kl(scored_pairs, kl_type), atol=1e-6)
 
     def test_on_policy_ignores_logits_before_last_prompt_position(self):
@@ -803,10 +849,12 @@ class AutoregressiveKDLossUnitTest(TestCase):
     def test_nothing_to_score_returns_differentiable_zero(self):
         student_logits = self.student_logits.clone().requires_grad_()
         labels = torch.full((self.batch_size, self.seq_len), -100)
-        loss = self._compute_loss(OffPolicyKDLoss(), {'labels': labels}, student_logits=student_logits)
-        loss.backward()
-        assert loss.item() == 0.0
-        assert torch.equal(student_logits.grad, torch.zeros_like(student_logits))
+        for normalization in ('token', 'sequence'):
+            criterion = OffPolicyKDLoss(normalization=normalization)
+            loss = self._compute_loss(criterion, {'labels': labels}, student_logits=student_logits)
+            grad, = torch.autograd.grad(loss, student_logits)
+            assert loss.item() == 0.0
+            assert torch.equal(grad, torch.zeros_like(student_logits))
 
     def test_logits_are_taken_from_model_output_attribute(self):
         class CausalLMOutput:

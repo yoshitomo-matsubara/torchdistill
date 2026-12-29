@@ -13,7 +13,7 @@
 #   - `forward_proc`: 'forward_batch_as_kwargs' for both models, instead of the `forward_on_policy_sequences*`
 #     procs. The student's task loss is the same cross-entropy over the reference completions either way
 #   - criterion sub term: `OffPolicyKDLoss` instead of `OnPolicyKDLoss`
-# The KL divergence is averaged per scored token in both configs, so the loss scales match even though the
+# Both configs average KL within each response, then across nonempty responses. The
 # on-policy config scores at most `max_new_tokens` (32) generated tokens while this one scores the whole
 # reference completion. Without generation, this run is much faster than its on-policy counterpart.
 #
