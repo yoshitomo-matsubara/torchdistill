@@ -23,7 +23,13 @@ dependencies = [
 torchdistill = "torchdistill.cli.main:run"
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = [
+    "pytest",
+    "transformers>=4.6.1",
+    "accelerate",
+    "datasets>=3.6.0",
+    "rouge_score",
+]
 docs = ["sphinx>=8.2.0", "sphinx_rtd_theme", "sphinx_sitemap"]
 
 [project.urls]
