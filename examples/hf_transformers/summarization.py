@@ -275,7 +275,7 @@ def evaluate_rouge(model, tokenizer, data_loader, accelerator, generation_kwargs
     model.eval()
     is_encoder_decoder = model.config.is_encoder_decoder
     scorer = rouge_scorer.RougeScorer(list(ROUGE_TYPES), use_stemmer=True)
-    score_list = list()
+    score_batches = list()
     for batch in data_loader:
         prompt_input_ids = batch['prompt_input_ids']
         with accelerator.autocast():
@@ -287,12 +287,15 @@ def evaluate_rouge(model, tokenizer, data_loader, accelerator, generation_kwargs
         if not is_encoder_decoder:
             generated_ids = generated_ids[:, prompt_input_ids.shape[1]:]
         predictions = tokenizer.batch_decode(generated_ids, skip_special_tokens=True)
+        score_list = list()
         for prediction, reference in zip(predictions, batch['references']):
             scores = scorer.score(reference.strip(), prediction.strip())
             score_list.append([scores[rouge_type].fmeasure for rouge_type in ROUGE_TYPES])
 
-    # gather_for_metrics drops the samples the distributed sampler duplicated to even out the processes
-    score_tensor = accelerator.gather_for_metrics(torch.tensor(score_list, device=accelerator.device))
+        # Accelerate can trim padding duplicates only while the final batch is active.
+        score_batches.append(accelerator.gather_for_metrics(torch.tensor(score_list, device=accelerator.device)))
+
+    score_tensor = torch.cat(score_batches, dim=0)
     mean_scores = (score_tensor.mean(dim=0) * 100).tolist()
     result = dict(zip(ROUGE_TYPES, mean_scores))
     logger.info(header + ', '.join(f'{key} = {value:.2f}' for key, value in result.items())
