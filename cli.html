@@ -1,0 +1,251 @@
+
+
+<!DOCTYPE html>
+<html class="writer-html5" lang="en" data-content_root="./">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>torchdistill CLI &mdash; torchdistill v1.2.1-dev documentation</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
+      <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
+
+  
+      <script src="_static/jquery.js?v=5d32c60e"></script>
+      <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
+      <script src="_static/documentation_options.js?v=aec0457c"></script>
+      <script src="_static/doctools.js?v=fd6eb6e6"></script>
+      <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/js/theme.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Benchmarks" href="benchmarks.html" />
+    <link rel="prev" title="torchdistill.misc" href="subpkgs/misc.html" /> 
+</head>
+
+<body class="wy-body-for-nav"> 
+  <div class="wy-grid-for-nav">
+    <nav data-toggle="wy-nav-shift" class="wy-nav-side">
+      <div class="wy-side-scroll">
+        <div class="wy-side-nav-search" >
+
+          
+          
+          <a href="index.html">
+            
+              <img src="_static/logo-white.png" class="logo" alt="Logo"/>
+          </a>
+<div role="search">
+  <form id="rtd-search-form" class="wy-form" action="search.html" method="get">
+    <input type="text" name="q" placeholder="Search docs" aria-label="Search docs" />
+    <input type="hidden" name="check_keywords" value="yes" />
+    <input type="hidden" name="area" value="default" />
+  </form>
+</div>
+        </div><div class="wy-menu wy-menu-vertical" data-spy="affix" role="navigation" aria-label="Navigation menu">
+              <p class="caption" role="heading"><span class="caption-text">📚 Overview</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="usage.html">Usage</a></li>
+<li class="toctree-l1"><a class="reference internal" href="package.html">torchdistill API</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">torchdistill CLI</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#checkpoint">Checkpoint</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#default-checkpoint-keys">Default checkpoint keys</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#inspect-a-checkpoint">Inspect a checkpoint</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#extract-components">Extract components</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#strip-components">Strip components</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#compare-checkpoints">Compare checkpoints</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">🧑🏻‍💻 Research</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="benchmarks.html">Benchmarks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="projects.html">Projects</a></li>
+</ul>
+
+        </div>
+      </div>
+    </nav>
+
+    <section data-toggle="wy-nav-shift" class="wy-nav-content-wrap"><nav class="wy-nav-top" aria-label="Mobile navigation menu" >
+          <i data-toggle="wy-nav-top" class="fa fa-bars"></i>
+          <a href="index.html">torchdistill</a>
+      </nav>
+
+      <div class="wy-nav-content">
+        <div class="rst-content style-external-links">
+          <div role="navigation" aria-label="Page navigation">
+  <ul class="wy-breadcrumbs">
+      <li><a href="index.html" class="icon icon-home" aria-label="Home"></a></li>
+      <li class="breadcrumb-item active">torchdistill CLI</li>
+      <li class="wy-breadcrumbs-aside">
+              <a href="https://github.com/yoshitomo-matsubara/torchdistill/blob/main/docs/source/cli.rst" class="fa fa-github"> Edit on GitHub</a>
+      </li>
+  </ul>
+  <hr/>
+</div>
+          <div role="main" class="document" itemscope="itemscope" itemtype="http://schema.org/Article">
+           <div itemprop="articleBody">
+             
+  <section id="torchdistill-cli">
+<h1>torchdistill CLI<a class="headerlink" href="#torchdistill-cli" title="Link to this heading"></a></h1>
+<section id="checkpoint">
+<h2>Checkpoint<a class="headerlink" href="#checkpoint" title="Link to this heading"></a></h2>
+<p>Use <code class="docutils literal notranslate"><span class="pre">torchdistill</span> <span class="pre">ckpt</span></code> to inspect, extract, filter or compare local PyTorch
+checkpoints. The command runs on CPU and does not require a model definition
+for standard torchdistill checkpoints.</p>
+<p>After installing torchdistill, run the following command to list the available
+subcommands. Append <code class="docutils literal notranslate"><span class="pre">--help</span></code> to any subcommand for its options.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>--help
+</pre></div>
+</div>
+<p>From a uv-managed checkout, use <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">run</span> <span class="pre">torchdistill</span> <span class="pre">ckpt</span> <span class="pre">--help</span></code>.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Restricted loading is enabled by default and supports <code class="docutils literal notranslate"><span class="pre">argparse.Namespace</span></code>.
+If a checkpoint contains custom objects, use <code class="docutils literal notranslate"><span class="pre">--trusted</span></code> only when you
+trust its source. This enables unrestricted pickle loading, which can
+execute arbitrary code. For <code class="docutils literal notranslate"><span class="pre">diff</span></code>, the flag applies to both files.</p>
+</div>
+<section id="default-checkpoint-keys">
+<h3>Default checkpoint keys<a class="headerlink" href="#default-checkpoint-keys" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">torchdistill.common.main_util.save_ckpt()</span></code> writes a dictionary with five
+top-level keys. Use these names with <code class="docutils literal notranslate"><span class="pre">--key</span></code>, <code class="docutils literal notranslate"><span class="pre">--keys</span></code> or <code class="docutils literal notranslate"><span class="pre">--keep</span></code>.</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 75.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Key</p></th>
+<th class="head"><p>Saved value</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
+<td><p>The full state dict of the model passed to <code class="docutils literal notranslate"><span class="pre">save_ckpt()</span></code>, including
+learned parameters and persistent buffers. In a distillation run,
+this is typically the student model.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">optimizer</span></code></p></td>
+<td><p>The optimizer’s state dict, including parameter groups and any
+per-parameter state, such as momentum buffers.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lr_scheduler</span></code></p></td>
+<td><p>The learning rate scheduler’s state dict, including its progress
+through the schedule. The key is present even when no scheduler
+is used, in which case its value is <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">best_value</span></code></p></td>
+<td><p>The best metric value supplied by the training script, such as
+the highest validation accuracy seen so far.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">args</span></code></p></td>
+<td><p>The arguments passed to <code class="docutils literal notranslate"><span class="pre">save_ckpt()</span></code>, typically an
+<code class="docutils literal notranslate"><span class="pre">argparse.Namespace</span></code> containing the training script’s command-line options.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Custom checkpoints may use different keys. Run <code class="docutils literal notranslate"><span class="pre">inspect</span></code> to see which
+keys are available in your file.</p>
+</section>
+<section id="inspect-a-checkpoint">
+<h3>Inspect a checkpoint<a class="headerlink" href="#inspect-a-checkpoint" title="Link to this heading"></a></h3>
+<p>List the top-level keys, then inspect the model’s parameter and buffer names,
+shapes and data types.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>inspect<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt
+<span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>inspect<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--key<span class="w"> </span>model
+</pre></div>
+</div>
+<p>The file size includes serialization overhead. The tensor byte count sums
+logical tensor sizes and can count shared storage more than once.</p>
+</section>
+<section id="extract-components">
+<h3>Extract components<a class="headerlink" href="#extract-components" title="Link to this heading"></a></h3>
+<p>Use a destination directory to save each top-level value as <code class="docutils literal notranslate"><span class="pre">&lt;key&gt;.pt</span></code>.
+For a standard checkpoint, this creates <code class="docutils literal notranslate"><span class="pre">model.pt</span></code>, <code class="docutils literal notranslate"><span class="pre">optimizer.pt</span></code>,
+<code class="docutils literal notranslate"><span class="pre">lr_scheduler.pt</span></code>, <code class="docutils literal notranslate"><span class="pre">best_value.pt</span></code> and <code class="docutils literal notranslate"><span class="pre">args.pt</span></code>. Entries with a value
+of <code class="docutils literal notranslate"><span class="pre">None</span></code> are included. Use <code class="docutils literal notranslate"><span class="pre">--keys</span></code> to select a subset.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>extract<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--dst<span class="w"> </span>extracted
+<span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>extract<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--dst<span class="w"> </span>selected<span class="w"> </span>--keys<span class="w"> </span>model<span class="w"> </span>optimizer
+</pre></div>
+</div>
+<p>With singular <code class="docutils literal notranslate"><span class="pre">--key</span></code>, specify a file path. The following command saves the
+raw model state dict to <code class="docutils literal notranslate"><span class="pre">weights.pt</span></code>, ready for <code class="docutils literal notranslate"><span class="pre">model.load_state_dict()</span></code>.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>extract<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--key<span class="w"> </span>model<span class="w"> </span>--dst<span class="w"> </span>weights.pt
+</pre></div>
+</div>
+</section>
+<section id="strip-components">
+<h3>Strip components<a class="headerlink" href="#strip-components" title="Link to this heading"></a></h3>
+<p>Use <code class="docutils literal notranslate"><span class="pre">strip</span></code> to write a single checkpoint dictionary. Choose <code class="docutils literal notranslate"><span class="pre">--keys</span></code> to remove
+entries or <code class="docutils literal notranslate"><span class="pre">--keep</span></code> to retain only the listed entries. Keep the original
+checkpoint if you plan to resume training.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>strip<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--dst<span class="w"> </span>small.pt<span class="w"> </span>--keys<span class="w"> </span>optimizer<span class="w"> </span>lr_scheduler
+<span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>strip<span class="w"> </span>--src<span class="w"> </span>checkpoint.pt<span class="w"> </span>--dst<span class="w"> </span>release.pt<span class="w"> </span>--keep<span class="w"> </span>model<span class="w"> </span>best_value
+</pre></div>
+</div>
+<p>Both <code class="docutils literal notranslate"><span class="pre">extract</span></code> and <code class="docutils literal notranslate"><span class="pre">strip</span></code> create missing directories and print the paths
+written. Existing outputs require <code class="docutils literal notranslate"><span class="pre">--overwrite</span></code>. Neither command replaces the
+source or writes through a destination symlink. A disk error during extraction
+can leave some completed files in the output directory.</p>
+</section>
+<section id="compare-checkpoints">
+<h3>Compare checkpoints<a class="headerlink" href="#compare-checkpoints" title="Link to this heading"></a></h3>
+<p>Use <code class="docutils literal notranslate"><span class="pre">diff</span></code> to compare keys, sequence lengths, types, tensor shapes and dtypes
+recursively. Add <code class="docutils literal notranslate"><span class="pre">--values</span></code> to check exact equality of tensor and scalar
+values. Both files must fit in CPU memory together.</p>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>diff<span class="w"> </span>--src<span class="w"> </span>before.pt<span class="w"> </span>after.pt
+<span class="gp">$ </span>torchdistill<span class="w"> </span>ckpt<span class="w"> </span>diff<span class="w"> </span>--src<span class="w"> </span>before.pt<span class="w"> </span>after.pt<span class="w"> </span>--key<span class="w"> </span>model<span class="w"> </span>--values
+</pre></div>
+</div>
+<p>The exit code is 0 for a match, 1 for differences and 2 for errors.</p>
+</section>
+</section>
+</section>
+
+
+           </div>
+          </div>
+          <footer><div class="rst-footer-buttons" role="navigation" aria-label="Footer">
+        <a href="subpkgs/misc.html" class="btn btn-neutral float-left" title="torchdistill.misc" accesskey="p" rel="prev"><span class="fa fa-arrow-circle-left" aria-hidden="true"></span> Previous</a>
+        <a href="benchmarks.html" class="btn btn-neutral float-right" title="Benchmarks" accesskey="n" rel="next">Next <span class="fa fa-arrow-circle-right" aria-hidden="true"></span></a>
+    </div>
+
+  <hr/>
+
+  <div role="contentinfo">
+    <p>&#169; Copyright 2023-2026, Yoshitomo Matsubara.</p>
+  </div>
+
+  Built with <a href="https://www.sphinx-doc.org/">Sphinx</a> using a
+    <a href="https://github.com/readthedocs/sphinx_rtd_theme">theme</a>
+    provided by <a href="https://readthedocs.org">Read the Docs</a>.
+   
+
+</footer>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script>
+      jQuery(function () {
+          SphinxRtdTheme.Navigation.enable(true);
+      });
+  </script>
+    <!-- Theme Analytics -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-LYK8SSJ7R5"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('js', new Date());
+
+      gtag('config', 'G-LYK8SSJ7R5', {
+          'anonymize_ip': false,
+      });
+    </script> 
+
+</body>
+</html>
